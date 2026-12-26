@@ -1,0 +1,98 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+2 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+3 0 obj
+<< /Length 3591 >>
+stream
+BT /F1 20 Tf 0.1 g 56 760 Td (mcp-server-contract-test-runner) Tj ET
+BT /F2 12 Tf 0.25 g 56 730 Td (Contract tests for Model Context Protocol servers, before agents depend on them) Tj ET
+BT /F1 13 Tf 0.1 g 56 702 Td (The problem) Tj ET
+BT /F2 11 Tf 0.25 g 56 681 Td (An MCP server can look fine in a demo and still break every agent that connects to it. The) Tj ET
+BT /F2 11 Tf 0.25 g 56 666 Td (failures are rarely dramatic. A protocol version no client supports. A tool whose) Tj ET
+BT /F2 11 Tf 0.25 g 56 651 Td (inputSchema declares type string instead of object. A required property that is never) Tj ET
+BT /F2 11 Tf 0.25 g 56 636 Td (declared in properties, so the model can never satisfy it. Duplicate tool names. A server) Tj ET
+BT /F2 11 Tf 0.25 g 56 621 Td (that returns a successful result when called with a tool that does not exist, so the agent) Tj ET
+BT /F2 11 Tf 0.25 g 56 606 Td (believes work happened that never did.) Tj ET
+BT /F2 11 Tf 0.25 g 56 576 Td (None of these show up when you test your server with your own client, because your client) Tj ET
+BT /F2 11 Tf 0.25 g 56 561 Td (was written against the same assumptions. They show up when a real agent host connects.) Tj ET
+BT /F1 13 Tf 0.1 g 56 514 Td (What this project does) Tj ET
+BT /F2 11 Tf 0.25 g 56 493 Td (mcp-server-contract-test-runner connects to a Model Context Protocol server the way an agent) Tj ET
+BT /F2 11 Tf 0.25 g 56 478 Td (host would and runs nine contract checks over the wire: initialize handshake and protocol) Tj ET
+BT /F2 11 Tf 0.25 g 56 463 Td (version, ping, tools/list schema validation, resources/list, prompts/list, unknown-tool) Tj ET
+BT /F2 11 Tf 0.25 g 56 448 Td (handling, an optional real tool call, unknown-method handling, and malformed-JSON handling.) Tj ET
+BT /F2 11 Tf 0.25 g 70 418 Td (- Stdio, streamable-HTTP, and in-process transports, so the same checks run against a) Tj ET
+BT /F2 11 Tf 0.25 g 70 403 Td (  spawned server, a deployed endpoint, or a fixture in your own test suite.) Tj ET
+BT /F2 11 Tf 0.25 g 70 373 Td (- Every violation carries a stable code such as tool.schema_required_unknown or) Tj ET
+BT /F2 11 Tf 0.25 g 70 358 Td (  rpc.parse_code, so CI can allowlist known issues without parsing prose.) Tj ET
+BT /F2 11 Tf 0.25 g 70 328 Td (- Capability-gated checks skip instead of failing: a tools-only server is judged on what) Tj ET
+BT /F2 11 Tf 0.25 g 70 313 Td (  it claims to support, and claiming a capability then erroring on its list method is an) Tj ET
+BT /F2 11 Tf 0.25 g 70 298 Td (  error.) Tj ET
+BT /F2 11 Tf 0.25 g 70 268 Td (- Text, JSON, Markdown, and JUnit reports, with exit code 0 only when the server has no) Tj ET
+BT /F2 11 Tf 0.25 g 70 253 Td (  errors.) Tj ET
+BT /F1 13 Tf 0.1 g 56 206 Td (Measured results) Tj ET
+BT /F2 11 Tf 0.25 g 56 185 Td (The repository ships two fixture servers. The compliant fixture passes all nine checks with) Tj ET
+BT /F2 11 Tf 0.25 g 56 170 Td (zero errors and zero warnings. The broken fixture seeds ten violation classes taken from) Tj ET
+BT /F2 11 Tf 0.25 g 56 155 Td (real hand-rolled MCP servers: unsupported protocol version, invalid and duplicate tool) Tj ET
+BT /F2 11 Tf 0.25 g 56 140 Td (names, non-object inputSchema, required-but-undeclared property, invalid resource URI,) Tj ET
+BT /F2 11 Tf 0.25 g 56 125 Td (duplicate prompt names, unknown tool accepted, unknown method accepted, and no parse error) Tj ET
+BT /F2 11 Tf 0.25 g 56 110 Td (for malformed JSON.) Tj ET
+BT /F2 11 Tf 0.25 g 56 80 Td (The runner detects 10 of 10 seeded violations. Nine automated tests cover the fixtures, the) Tj ET
+endstream
+endobj
+4 0 obj
+<< /Type /Page /Parent 7 /MediaBox [0 0 612 792] /Contents 3 0 R /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> >>
+endobj
+5 0 obj
+<< /Length 2189 >>
+stream
+BT /F2 11 Tf 0.25 g 56 760 Td (schema validators, real spawned stdio and HTTP servers, and all report formats. The full) Tj ET
+BT /F2 11 Tf 0.25 g 56 745 Td (demo runs in milliseconds with zero runtime dependencies on Node 22.6 or newer.) Tj ET
+BT /F1 13 Tf 0.1 g 56 698 Td (Design decisions and limits) Tj ET
+BT /F2 11 Tf 0.25 g 56 677 Td (The runner is a client, not a schema linter. Every check goes over the wire, so transport) Tj ET
+BT /F2 11 Tf 0.25 g 56 662 Td (bugs, wrong JSON-RPC error codes, and silent acceptance of bad input are caught the way an) Tj ET
+BT /F2 11 Tf 0.25 g 56 647 Td (agent host would hit them. Warnings flag behaviour that will not break a client outright but) Tj ET
+BT /F2 11 Tf 0.25 g 56 632 Td (reliably hurts agents, such as missing tool or property descriptions.) Tj ET
+BT /F2 11 Tf 0.25 g 56 602 Td (Honest limit: this validates the contract surface, not tool semantics. It cannot tell) Tj ET
+BT /F2 11 Tf 0.25 g 56 587 Td (whether a search tool returns good results, only that an agent can discover it, call it, and) Tj ET
+BT /F2 11 Tf 0.25 g 56 572 Td (error-handle it correctly. Auth flows, sampling, elicitation, and server-initiated) Tj ET
+BT /F2 11 Tf 0.25 g 56 557 Td (notifications are out of scope for version 0.1.) Tj ET
+BT /F1 13 Tf 0.1 g 56 510 Td (Why it matters) Tj ET
+BT /F2 11 Tf 0.25 g 56 489 Td (MCP is becoming the default way agents reach tools, and the servers are being written faster) Tj ET
+BT /F2 11 Tf 0.25 g 56 474 Td (than the testing habits around them. A contract test that runs in CI before an agent depends) Tj ET
+BT /F2 11 Tf 0.25 g 56 459 Td (on a server turns a class of silent, confusing agent failures into a red build with a named) Tj ET
+BT /F2 11 Tf 0.25 g 56 444 Td (violation. That is the difference between debugging an agent and debugging a contract.) Tj ET
+BT /F1 13 Tf 0.1 g 56 397 Td (License) Tj ET
+BT /F2 11 Tf 0.25 g 56 376 Td (PolyForm Noncommercial License 1.0.0. Free for local, personal, research, educational, and) Tj ET
+BT /F2 11 Tf 0.25 g 56 361 Td (other noncommercial use. Commercial use requires prior written permission from Muhammad) Tj ET
+BT /F2 11 Tf 0.25 g 56 346 Td (Huraiz Asghar.) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 7 /MediaBox [0 0 612 792] /Contents 5 0 R /Resources << /Font << /F1 1 0 R /F2 2 0 R >> >> >>
+endobj
+7 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R] /Count 2 >>
+endobj
+8 0 obj
+<< /Type /Catalog /Pages 7 0 R >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000009 00000 n 
+0000000084 00000 n 
+0000000154 00000 n 
+0000003797 00000 n 
+0000003929 00000 n 
+0000006170 00000 n 
+0000006302 00000 n 
+0000006365 00000 n 
+trailer
+<< /Size 9 /Root 8 0 R >>
+startxref
+6414
+%%EOF
