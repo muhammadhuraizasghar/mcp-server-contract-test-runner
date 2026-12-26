@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { test } from "node:test";
+import { goodServer } from "../src/fixtures.ts";
+import { runContractTests } from "../src/runner.ts";
+import { HttpTransport } from "../src/transport.ts";
+
+test("http transport tests a streamable-HTTP style server", async () => {
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (d) => { body += d; });
+    req.on("end", () => {
+      let msg: any;
+      try { msg = JSON.parse(body); } catch { msg = { __raw: body }; }
+      const out = goodServer(msg);
+      res.writeHead(out ? 200 : 202, { "content-type": "application/json" });
+      res.end(out ? JSON.stringify(out) : "");
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as any).port;
+  try {
+    const report = await runContractTests(new HttpTransport(`http://127.0.0.1:${port}/mcp`, 5000),
+      { callTool: { name: "add_numbers", arguments: { a: 1, b: 2 } } });
+    assert.equal(report.summary.compliant, true, JSON.stringify(report.checks, null, 2));
+  } finally { server.close(); }
+});

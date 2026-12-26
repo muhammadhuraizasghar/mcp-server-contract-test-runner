@@ -1,0 +1,19 @@
+{
+  "bin": {
+    "mcp-contract-test": "src/cli.ts"
+  },
+  "description": "Test Model Context Protocol servers for protocol, schema, and error-handling compliance before agents depend on them",
+  "engines": {
+    "node": ">=22.6"
+  },
+  "exports": "./src/index.ts",
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "name": "mcp-server-contract-test-runner",
+  "scripts": {
+    "check": "node src/cli.ts demo && node --test \"tests/*.test.ts\"",
+    "demo": "node src/cli.ts demo",
+    "test": "node --test \"tests/*.test.ts\""
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

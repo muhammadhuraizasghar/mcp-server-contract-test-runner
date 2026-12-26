@@ -1,0 +1,4 @@
+node_modules/
+*.log
+report.xml
+report.md

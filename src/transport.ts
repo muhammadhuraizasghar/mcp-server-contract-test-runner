@@ -1,0 +1,106 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import type { JsonRpcResponse, Transport } from "./types.ts";
+
+/** Newline-delimited JSON-RPC over a spawned stdio MCP server. */
+export class StdioTransport implements Transport {
+  readonly label: string;
+  private child: ChildProcess; private buf = ""; private nextId = 1;
+  private pending = new Map<number, { resolve: (r: JsonRpcResponse) => void; reject: (e: Error) => void; timer: any }>();
+  private rawWaiters: Array<(r: JsonRpcResponse | null) => void> = [];
+  stderr = "";
+  private timeoutMs: number;
+  constructor(command: string, args: string[] = [], timeoutMs = 5000, env?: Record<string, string>) { this.timeoutMs = timeoutMs;
+    this.label = [command, ...args].join(" ");
+    this.child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env } });
+    this.child.stdout!.setEncoding("utf8");
+    this.child.stderr!.setEncoding("utf8");
+    this.child.stderr!.on("data", (d: string) => { this.stderr += d; });
+    this.child.stdout!.on("data", (d: string) => this.onData(d));
+    this.child.on("exit", (code) => {
+      for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error(`server exited (code ${code}) before responding`)); }
+      this.pending.clear();
+    });
+  }
+  private onData(d: string) {
+    this.buf += d;
+    let idx: number;
+    while ((idx = this.buf.indexOf("\n")) >= 0) {
+      const line = this.buf.slice(0, idx).trim(); this.buf = this.buf.slice(idx + 1);
+      if (!line) continue;
+      let msg: JsonRpcResponse;
+      try { msg = JSON.parse(line); } catch {
+        const w = this.rawWaiters.shift(); if (w) w(null); continue;
+      }
+      if (typeof msg.id === "number" && this.pending.has(msg.id)) {
+        const p = this.pending.get(msg.id)!; this.pending.delete(msg.id); clearTimeout(p.timer); p.resolve(msg);
+      } else { const w = this.rawWaiters.shift(); if (w) w(msg); }
+    }
+  }
+  request(method: string, params: Record<string, unknown> = {}): Promise<JsonRpcResponse> {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`timeout after ${this.timeoutMs}ms waiting for ${method}`)); }, this.timeoutMs);
+      this.pending.set(id, { resolve, reject, timer });
+      this.child.stdin!.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+    });
+  }
+  async notify(method: string, params: Record<string, unknown> = {}): Promise<void> {
+    this.child.stdin!.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n");
+  }
+  raw(line: string): Promise<JsonRpcResponse | null> {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(null), this.timeoutMs);
+      this.rawWaiters.push((r) => { clearTimeout(timer); resolve(r); });
+      this.child.stdin!.write(line + "\n");
+    });
+  }
+  async close(): Promise<void> { try { this.child.stdin!.end(); this.child.kill(); } catch {} }
+}
+
+/** Streamable-HTTP style transport: one JSON-RPC POST per message. */
+export class HttpTransport implements Transport {
+  readonly label: string; private nextId = 1; private url: string; private timeoutMs: number; private headers: Record<string, string>;
+  constructor(url: string, timeoutMs = 5000, headers: Record<string, string> = {}) { this.url = url; this.timeoutMs = timeoutMs; this.headers = headers; this.label = url; }
+  private async post(body: string): Promise<JsonRpcResponse | null> {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
+    try {
+      const res = await fetch(this.url, { method: "POST", signal: ctrl.signal,
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...this.headers }, body });
+      const text = await res.text();
+      if (!text.trim()) return null;
+      // Accept plain JSON or an SSE frame carrying one JSON-RPC message.
+      const dataLine = text.split("\n").find((l) => l.startsWith("data:"));
+      try { return JSON.parse(dataLine ? dataLine.slice(5).trim() : text); } catch { return null; }
+    } finally { clearTimeout(timer); }
+  }
+  async request(method: string, params: Record<string, unknown> = {}): Promise<JsonRpcResponse> {
+    const r = await this.post(JSON.stringify({ jsonrpc: "2.0", id: this.nextId++, method, params }));
+    if (!r) throw new Error(`no JSON-RPC response from ${this.url} for ${method}`);
+    return r;
+  }
+  async notify(method: string, params: Record<string, unknown> = {}): Promise<void> {
+    await this.post(JSON.stringify({ jsonrpc: "2.0", method, params }));
+  }
+  raw(line: string): Promise<JsonRpcResponse | null> { return this.post(line); }
+  async close(): Promise<void> {}
+}
+
+/** In-process transport for fixture servers and unit tests. */
+export class HandlerTransport implements Transport {
+  readonly label: string; private nextId = 1; private handler: (msg: any) => any;
+  constructor(handler: (msg: any) => any, label = "in-process fixture") { this.handler = handler; this.label = label; }
+  async request(method: string, params: Record<string, unknown> = {}): Promise<JsonRpcResponse> {
+    const r = await this.handler({ jsonrpc: "2.0", id: this.nextId++, method, params });
+    if (!r) throw new Error(`fixture returned no response for ${method}`);
+    return r;
+  }
+  async notify(method: string, params: Record<string, unknown> = {}): Promise<void> {
+    await this.handler({ jsonrpc: "2.0", method, params });
+  }
+  async raw(line: string): Promise<JsonRpcResponse | null> {
+    try { return (await this.handler(JSON.parse(line))) ?? null; }
+    catch { return (await this.handler({ __raw: line })) ?? null; }
+  }
+  async close(): Promise<void> {}
+}

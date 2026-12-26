@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { BROKEN_EXPECTED_CODES, brokenServer, goodServer } from "../src/fixtures.ts";
+import { toJUnit, toMarkdown, toText } from "../src/report.ts";
+import { runContractTests } from "../src/runner.ts";
+import { validateInputSchema, validateTools } from "../src/schema.ts";
+import { HandlerTransport, StdioTransport } from "../src/transport.ts";
+
+test("compliant fixture passes every check", async () => {
+  const r = await runContractTests(new HandlerTransport(goodServer),
+    { callTool: { name: "add_numbers", arguments: { a: 2, b: 3 } }, expectTools: ["add_numbers"] });
+  assert.equal(r.summary.compliant, true, toText(r));
+  assert.equal(r.summary.errors, 0);
+  assert.equal(r.summary.failed, 0);
+});
+
+test("broken fixture: every seeded violation is detected", async () => {
+  const r = await runContractTests(new HandlerTransport(brokenServer));
+  const codes = new Set(r.checks.flatMap((c) => c.violations.map((x) => x.code)));
+  for (const code of BROKEN_EXPECTED_CODES) assert.ok(codes.has(code), `missing ${code}\n${toText(r)}`);
+  assert.equal(r.summary.compliant, false);
+});
+
+test("missing expected tool is an error", async () => {
+  const r = await runContractTests(new HandlerTransport(goodServer), { expectTools: ["nope"] });
+  assert.ok(r.checks.flatMap((c) => c.violations).some((x) => x.code === "tools.expected_missing"));
+});
+
+test("server without resources/prompts capability skips those checks", async () => {
+  const minimal = (msg: any) => msg.__raw !== undefined
+    ? { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }
+    : msg.id === undefined ? undefined
+    : msg.method === "initialize"
+      ? { jsonrpc: "2.0", id: msg.id, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} }, serverInfo: { name: "m", version: "1" } } }
+      : msg.method === "tools/list" ? { jsonrpc: "2.0", id: msg.id, result: { tools: [] } }
+      : msg.method === "tools/call" ? { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "unknown" } }
+      : msg.method === "ping" ? { jsonrpc: "2.0", id: msg.id, result: {} }
+      : { jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "no" } };
+  const r = await runContractTests(new HandlerTransport(minimal));
+  assert.equal(r.checks.find((c) => c.name === "resources/list")?.status, "skip");
+  assert.equal(r.summary.compliant, true, toText(r));
+});
+
+test("stdio transport tests a real spawned server", async () => {
+  const t = new StdioTransport(process.execPath, ["fixtures/good-server.mjs"], 5000);
+  try {
+    const r = await runContractTests(t, { callTool: { name: "echo_text", arguments: { text: "hi" } } });
+    assert.equal(r.summary.compliant, true, toText(r));
+  } finally { await t.close(); }
+});
+
+test("schema validator catches required-not-in-properties and bad types", () => {
+  const codes = validateInputSchema({ type: "object", properties: { a: { type: "uuid" } }, required: ["b"] }, "s")
+    .map((x) => x.code);
+  assert.ok(codes.includes("tool.schema_required_unknown"));
+  assert.ok(codes.includes("tool.schema_property_bad_type"));
+});
+
+test("tool validator flags duplicates and invalid names", () => {
+  const codes = validateTools([
+    { name: "a b", description: "long enough description", inputSchema: { type: "object", properties: {} } },
+    { name: "a b", description: "long enough description", inputSchema: { type: "object", properties: {} } },
+  ]).map((x) => x.code);
+  assert.ok(codes.includes("tool.name_invalid"));
+  assert.ok(codes.includes("tool.name_duplicate"));
+});
+
+test("reports render in markdown, junit and text", async () => {
+  const r = await runContractTests(new HandlerTransport(brokenServer));
+  assert.match(toMarkdown(r), /Compliant: \*\*no\*\*/);
+  assert.match(toJUnit(r), /<testsuite/);
+  assert.match(toJUnit(r), /<failure/);
+  assert.match(toText(r), /NOT COMPLIANT/);
+});
