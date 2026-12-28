@@ -72,3 +72,56 @@ test("reports render in markdown, junit and text", async () => {
   assert.match(toJUnit(r), /<failure/);
   assert.match(toText(r), /NOT COMPLIANT/);
 });
+
+const paginated = (toolsPages: any[]) => (msg: any) => {
+  if (msg.__raw !== undefined) return { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } };
+  if (msg.id === undefined) return undefined;
+  const ok = (result: any) => ({ jsonrpc: "2.0", id: msg.id, result });
+  switch (msg.method) {
+    case "initialize": return ok({ protocolVersion: "2025-06-18", capabilities: { tools: {} },
+      serverInfo: { name: "paginated", version: "1" } });
+    case "ping": return ok({});
+    case "tools/list": {
+      const page = msg.params?.cursor === undefined ? 0 : Number(msg.params.cursor);
+      return ok(toolsPages[page]);
+    }
+    case "tools/call": return { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "unknown" } };
+    default: return { jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "no" } };
+  }
+};
+const tool = (name: string) => ({ name, description: `${name} does a useful thing for agents.`,
+  inputSchema: { type: "object", properties: {} } });
+
+test("pagination: expected tool on page two is found, not reported missing", async () => {
+  const server = paginated([
+    { tools: [tool("first_tool")], nextCursor: "1" },
+    { tools: [tool("second_tool")] },
+  ]);
+  const r = await runContractTests(new HandlerTransport(server), { expectTools: ["first_tool", "second_tool"] });
+  assert.equal(r.summary.compliant, true, toText(r));
+});
+
+test("pagination: duplicate tool name across pages is caught", async () => {
+  const server = paginated([
+    { tools: [tool("same_tool")], nextCursor: "1" },
+    { tools: [tool("same_tool")] },
+  ]);
+  const r = await runContractTests(new HandlerTransport(server));
+  assert.ok(r.checks.flatMap((c) => c.violations).some((x) => x.code === "tool.name_duplicate"), toText(r));
+  assert.equal(r.summary.compliant, false);
+});
+
+test("pagination: a repeated cursor is a violation, not an infinite loop", async () => {
+  const server = paginated([
+    { tools: [tool("a_tool")], nextCursor: "1" },
+    { tools: [tool("b_tool")], nextCursor: "1" },
+  ]);
+  const r = await runContractTests(new HandlerTransport(server));
+  assert.ok(r.checks.flatMap((c) => c.violations).some((x) => x.code === "pagination.cursor_loop"), toText(r));
+});
+
+test("pagination: non-string nextCursor is a violation", async () => {
+  const server = paginated([{ tools: [tool("a_tool")], nextCursor: 42 }]);
+  const r = await runContractTests(new HandlerTransport(server));
+  assert.ok(r.checks.flatMap((c) => c.violations).some((x) => x.code === "pagination.cursor_type"), toText(r));
+});

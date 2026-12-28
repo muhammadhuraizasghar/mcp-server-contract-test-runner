@@ -67,9 +67,9 @@ TypeScript sources run directly through Node's type stripping.
 | --- | --- |
 | `initialize` | JSON-RPC 2.0 envelope, supported `protocolVersion` (2024-11-05 to 2025-11-25), `serverInfo.name`/`version`, `capabilities` object |
 | `ping` | Server answers `ping` without an error |
-| `tools/list` | Tool names valid and unique, descriptions usable, `inputSchema` is an object schema, `required` entries declared in `properties`, property types valid JSON Schema, expected tools present |
-| `resources/list` | Resource URIs valid and unique, names present (skipped without the capability) |
-| `prompts/list` | Prompt names unique, arguments named (skipped without the capability) |
+| `tools/list` | Every page followed via `nextCursor` (repeated or non-string cursors flagged, 100-page cap), tool names valid and unique across pages, descriptions usable, `inputSchema` is an object schema, `required` entries declared in `properties`, property types valid JSON Schema, expected tools present on any page |
+| `resources/list` | All pages followed, resource URIs valid and unique across pages, names present (skipped without the capability) |
+| `prompts/list` | All pages followed, prompt names unique across pages, arguments named (skipped without the capability) |
 | `tools/call unknown tool` | Calling a nonexistent tool returns an error, ideally `-32602` |
 | `tools/call sample` | Optional real call: non-empty `content` array, typed content items |
 | `unknown method` | Unknown methods return `-32601`, not a successful result |
@@ -113,7 +113,7 @@ and `HandlerTransport` for in-process fixture servers in your own tests.
 ## Development
 
 ```bash
-npm test        # 9 tests: fixtures, schema validators, stdio + HTTP transports, reports
+npm test        # 13 tests: fixtures, schema validators, stdio + HTTP transports, reports
 npm run demo    # good vs broken fixture, seeded-violation detection count
 ```
 

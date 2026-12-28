@@ -17,6 +17,48 @@ async function runCheck(name: string, fn: () => Promise<Violation[] | "skip">): 
   }
 }
 
+const MAX_LIST_PAGES = 100;
+
+/**
+ * Read every page of an MCP list method, following `nextCursor` the way an
+ * agent host must. A server that paginates its tools used to look compliant
+ * while page two was never inspected, and an expected tool living on a later
+ * page was reported missing. Cursor loops are a real failure mode too, so a
+ * repeated cursor (or an endless chain) is a violation, not a hang.
+ */
+async function listAll(
+  transport: Transport, check: string, method: string, key: string,
+): Promise<{ items: any; violations: Violation[]; error?: { code: number; message: string } }> {
+  const items: any[] = [];
+  const violations: Violation[] = [];
+  const seenCursors = new Set<string>();
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_LIST_PAGES; page++) {
+    const r = await transport.request(method, cursor === undefined ? undefined : { cursor });
+    if (r.error) return { items, violations, error: r.error };
+    const pageItems = r.result?.[key];
+    if (!Array.isArray(pageItems)) return { items: pageItems, violations };
+    items.push(...pageItems);
+    const next = r.result?.nextCursor;
+    if (next === undefined || next === null || next === "") return { items, violations };
+    if (typeof next !== "string") {
+      violations.push(err(check, "pagination.cursor_type",
+        `${method} nextCursor must be a string, got ${JSON.stringify(next)}`));
+      return { items, violations };
+    }
+    if (seenCursors.has(next)) {
+      violations.push(err(check, "pagination.cursor_loop",
+        `${method} returned cursor ${JSON.stringify(next)} twice; pagination would loop forever`));
+      return { items, violations };
+    }
+    seenCursors.add(next);
+    cursor = next;
+  }
+  violations.push(err(check, "pagination.too_many_pages",
+    `${method} still returned a nextCursor after ${MAX_LIST_PAGES} pages; refusing to follow further`));
+  return { items, violations };
+}
+
 export async function runContractTests(transport: Transport, opts: RunnerOptions = {}): Promise<ComplianceReport> {
   const started = new Date(); const t0 = performance.now();
   const checks: CheckResult[] = [];
@@ -49,10 +91,10 @@ export async function runContractTests(transport: Transport, opts: RunnerOptions
 
   checks.push(await runCheck("tools/list", async () => {
     if (!capabilities.tools) return [warn("tools/list", "capability.tools_missing", "server did not declare tools capability")];
-    const r = await transport.request("tools/list");
-    if (r.error) return [err("tools/list", "tools.error", `tools/list error ${r.error.code}: ${r.error.message}`)];
-    const out = validateTools(r.result?.tools);
-    toolNames = (r.result?.tools ?? []).map((t: any) => t?.name).filter(Boolean);
+    const { items, violations, error } = await listAll(transport, "tools/list", "tools/list", "tools");
+    if (error) return [err("tools/list", "tools.error", `tools/list error ${error.code}: ${error.message}`)];
+    const out = [...violations, ...validateTools(items)];
+    toolNames = (Array.isArray(items) ? items : []).map((t: any) => t?.name).filter(Boolean);
     for (const expected of opts.expectTools ?? [])
       if (!toolNames.includes(expected)) out.push(err("tools/list", "tools.expected_missing", `expected tool "${expected}" not advertised`));
     return out;
@@ -60,16 +102,16 @@ export async function runContractTests(transport: Transport, opts: RunnerOptions
 
   checks.push(await runCheck("resources/list", async () => {
     if (!capabilities.resources) return "skip";
-    const r = await transport.request("resources/list");
-    if (r.error) return [err("resources/list", "resources.error", `resources/list error ${r.error.code}: ${r.error.message}`)];
-    return validateResources(r.result?.resources);
+    const { items, violations, error } = await listAll(transport, "resources/list", "resources/list", "resources");
+    if (error) return [err("resources/list", "resources.error", `resources/list error ${error.code}: ${error.message}`)];
+    return [...violations, ...validateResources(items)];
   }));
 
   checks.push(await runCheck("prompts/list", async () => {
     if (!capabilities.prompts) return "skip";
-    const r = await transport.request("prompts/list");
-    if (r.error) return [err("prompts/list", "prompts.error", `prompts/list error ${r.error.code}: ${r.error.message}`)];
-    return validatePrompts(r.result?.prompts);
+    const { items, violations, error } = await listAll(transport, "prompts/list", "prompts/list", "prompts");
+    if (error) return [err("prompts/list", "prompts.error", `prompts/list error ${error.code}: ${error.message}`)];
+    return [...violations, ...validatePrompts(items)];
   }));
 
   checks.push(await runCheck("tools/call unknown tool", async () => {
