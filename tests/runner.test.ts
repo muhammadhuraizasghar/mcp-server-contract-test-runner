@@ -130,6 +130,17 @@ test("pagination: empty-string nextCursor is followed, not end-of-results", asyn
   assert.equal(r.summary.compliant, true, toText(r));
 });
 
+test("pagination: non-array later page keeps earlier pages' items", async () => {
+  const server = paginated([
+    { tools: [tool("first_tool")], nextCursor: "1" },
+    { tools: "not-an-array" },
+  ]);
+  const r = await runContractTests(new HandlerTransport(server), { expectTools: ["first_tool"] });
+  const codes = r.checks.flatMap((c) => c.violations.map((x) => x.code));
+  assert.ok(codes.includes("tools.not_array"), toText(r));
+  assert.ok(!codes.includes("tools.expected_missing"), toText(r));
+  assert.equal(r.summary.compliant, false);
+});
 
 test("pagination: non-string nextCursor is a violation", async () => {
   const server = paginated([{ tools: [tool("a_tool")], nextCursor: 42 }]);
