@@ -82,7 +82,8 @@ const paginated = (toolsPages: any[]) => (msg: any) => {
       serverInfo: { name: "paginated", version: "1" } });
     case "ping": return ok({});
     case "tools/list": {
-      const page = msg.params?.cursor === undefined ? 0 : Number(msg.params.cursor);
+      const page = msg.params?.cursor === undefined ? 0
+        : msg.params.cursor === "" ? 1 : Number(msg.params.cursor);
       return ok(toolsPages[page]);
     }
     case "tools/call": return { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "unknown" } };
@@ -118,6 +119,27 @@ test("pagination: a repeated cursor is a violation, not an infinite loop", async
   ]);
   const r = await runContractTests(new HandlerTransport(server));
   assert.ok(r.checks.flatMap((c) => c.violations).some((x) => x.code === "pagination.cursor_loop"), toText(r));
+});
+
+test("pagination: empty-string nextCursor is followed, not end-of-results", async () => {
+  const server = paginated([
+    { tools: [tool("first_tool")], nextCursor: "" },
+    { tools: [tool("second_tool")] },
+  ]);
+  const r = await runContractTests(new HandlerTransport(server), { expectTools: ["first_tool", "second_tool"] });
+  assert.equal(r.summary.compliant, true, toText(r));
+});
+
+test("pagination: non-array later page keeps earlier pages' items", async () => {
+  const server = paginated([
+    { tools: [tool("first_tool")], nextCursor: "1" },
+    { tools: "not-an-array" },
+  ]);
+  const r = await runContractTests(new HandlerTransport(server), { expectTools: ["first_tool"] });
+  const codes = r.checks.flatMap((c) => c.violations.map((x) => x.code));
+  assert.ok(codes.includes("tools.not_array"), toText(r));
+  assert.ok(!codes.includes("tools.expected_missing"), toText(r));
+  assert.equal(r.summary.compliant, false);
 });
 
 test("pagination: non-string nextCursor is a violation", async () => {

@@ -37,10 +37,18 @@ async function listAll(
     const r = await transport.request(method, cursor === undefined ? undefined : { cursor });
     if (r.error) return { items, violations, error: r.error };
     const pageItems = r.result?.[key];
-    if (!Array.isArray(pageItems)) return { items: pageItems, violations };
+    if (!Array.isArray(pageItems)) {
+      // Keep items from earlier pages: they still get validated (and count
+      // toward expected-tool checks) instead of being discarded.
+      violations.push(err(check, `${key}.not_array`,
+        `${method} result.${key} must be an array, got ${JSON.stringify(pageItems)}`));
+      return { items, violations };
+    }
     items.push(...pageItems);
     const next = r.result?.nextCursor;
-    if (next === undefined || next === null || next === "") return { items, violations };
+    // Only an absent/null cursor ends pagination. "" is a valid opaque
+    // cursor and must be followed (loop detection below still applies).
+    if (next === undefined || next === null) return { items, violations };
     if (typeof next !== "string") {
       violations.push(err(check, "pagination.cursor_type",
         `${method} nextCursor must be a string, got ${JSON.stringify(next)}`));
