@@ -113,7 +113,7 @@ and `HandlerTransport` for in-process fixture servers in your own tests.
 ## Development
 
 ```bash
-npm test        # 13 tests: fixtures, schema validators, stdio + HTTP transports, reports
+npm test        # 16 tests: fixtures, schema validators, stdio + HTTP transports, reports
 npm run demo    # good vs broken fixture, seeded-violation detection count
 ```
 

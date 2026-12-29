@@ -100,8 +100,10 @@ export async function runContractTests(transport: Transport, opts: RunnerOptions
   checks.push(await runCheck("tools/list", async () => {
     if (!capabilities.tools) return [warn("tools/list", "capability.tools_missing", "server did not declare tools capability")];
     const { items, violations, error } = await listAll(transport, "tools/list", "tools/list", "tools");
-    if (error) return [err("tools/list", "tools.error", `tools/list error ${error.code}: ${error.message}`)];
+    // An error on a later page must not erase page one: items already
+    // collected still get validated and count toward expected tools.
     const out = [...violations, ...validateTools(items)];
+    if (error) out.push(err("tools/list", "tools.error", `tools/list error ${error.code}: ${error.message}`));
     toolNames = (Array.isArray(items) ? items : []).map((t: any) => t?.name).filter(Boolean);
     for (const expected of opts.expectTools ?? [])
       if (!toolNames.includes(expected)) out.push(err("tools/list", "tools.expected_missing", `expected tool "${expected}" not advertised`));
@@ -111,15 +113,17 @@ export async function runContractTests(transport: Transport, opts: RunnerOptions
   checks.push(await runCheck("resources/list", async () => {
     if (!capabilities.resources) return "skip";
     const { items, violations, error } = await listAll(transport, "resources/list", "resources/list", "resources");
-    if (error) return [err("resources/list", "resources.error", `resources/list error ${error.code}: ${error.message}`)];
-    return [...violations, ...validateResources(items)];
+    const out = [...violations, ...validateResources(items)];
+    if (error) out.push(err("resources/list", "resources.error", `resources/list error ${error.code}: ${error.message}`));
+    return out;
   }));
 
   checks.push(await runCheck("prompts/list", async () => {
     if (!capabilities.prompts) return "skip";
     const { items, violations, error } = await listAll(transport, "prompts/list", "prompts/list", "prompts");
-    if (error) return [err("prompts/list", "prompts.error", `prompts/list error ${error.code}: ${error.message}`)];
-    return [...violations, ...validatePrompts(items)];
+    const out = [...violations, ...validatePrompts(items)];
+    if (error) out.push(err("prompts/list", "prompts.error", `prompts/list error ${error.code}: ${error.message}`));
+    return out;
   }));
 
   checks.push(await runCheck("tools/call unknown tool", async () => {

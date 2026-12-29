@@ -84,7 +84,8 @@ const paginated = (toolsPages: any[]) => (msg: any) => {
     case "tools/list": {
       const page = msg.params?.cursor === undefined ? 0
         : msg.params.cursor === "" ? 1 : Number(msg.params.cursor);
-      return ok(toolsPages[page]);
+      const entry = toolsPages[page];
+      return entry?.__error ? { jsonrpc: "2.0", id: msg.id, error: entry.__error } : ok(entry);
     }
     case "tools/call": return { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "unknown" } };
     default: return { jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "no" } };
@@ -146,4 +147,16 @@ test("pagination: non-string nextCursor is a violation", async () => {
   const server = paginated([{ tools: [tool("a_tool")], nextCursor: 42 }]);
   const r = await runContractTests(new HandlerTransport(server));
   assert.ok(r.checks.flatMap((c) => c.violations).some((x) => x.code === "pagination.cursor_type"), toText(r));
+});
+
+test("pagination: error on a later page keeps earlier pages' items", async () => {
+  const server = paginated([
+    { tools: [{ name: "bad name", description: "x", inputSchema: { type: "object", properties: {} } }], nextCursor: "1" },
+    { __error: { code: -32603, message: "page two exploded" } },
+  ]);
+  const r = await runContractTests(new HandlerTransport(server), { expectTools: ["bad name"] });
+  const codes = r.checks.flatMap((c) => c.violations.map((x) => x.code));
+  assert.ok(codes.includes("tools.error"), toText(r));
+  assert.ok(codes.includes("tool.name_invalid"), toText(r));
+  assert.ok(!codes.includes("tools.expected_missing"), toText(r));
 });
