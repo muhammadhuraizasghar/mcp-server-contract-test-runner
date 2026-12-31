@@ -91,8 +91,25 @@ if (!report.summary.compliant) process.exit(1);
 ```
 
 Transports: `StdioTransport` (spawned newline-delimited JSON-RPC),
-`HttpTransport` (one JSON-RPC POST per message, plain JSON or SSE replies),
-and `HandlerTransport` for in-process fixture servers in your own tests.
+`HttpTransport` (one JSON-RPC POST per message, plain JSON or SSE replies;
+the `Mcp-Session-Id` a streamable-HTTP server assigns at `initialize` is
+captured and echoed on later requests, and SSE notifications arriving
+before the response frame are skipped), and `HandlerTransport` for
+in-process fixture servers in your own tests. A runnable version of the
+snippet above is in `examples/library-usage.mjs`.
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Server is compliant (warnings allowed), or the demo detected every seeded violation |
+| 1 | Contract errors found; the report lists each violation code |
+| 2 | The runner itself failed, for example the server command could not start |
+| 64 | Usage error: unknown mode or missing arguments |
+
+That split is deliberate for CI: 1 means "fix the server", 2 and 64 mean
+"fix the invocation", and a gate script can tell them apart without
+parsing the report.
 
 ## Design notes
 
@@ -113,7 +130,7 @@ and `HandlerTransport` for in-process fixture servers in your own tests.
 ## Development
 
 ```bash
-npm test        # 16 tests: fixtures, schema validators, stdio + HTTP transports, reports
+npm test        # 19 tests: fixtures, schema validators, stdio + HTTP transports, reports
 npm run demo    # good vs broken fixture, seeded-violation detection count
 ```
 
