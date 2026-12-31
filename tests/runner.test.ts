@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { BROKEN_EXPECTED_CODES, brokenServer, goodServer } from "../src/fixtures.ts";
 import { toJUnit, toMarkdown, toText } from "../src/report.ts";
 import { runContractTests } from "../src/runner.ts";
-import { validateInputSchema, validateTools } from "../src/schema.ts";
+import { validateInputSchema, validatePrompts, validateTools } from "../src/schema.ts";
 import { HandlerTransport, StdioTransport } from "../src/transport.ts";
 
 test("compliant fixture passes every check", async () => {
@@ -159,4 +159,15 @@ test("pagination: error on a later page keeps earlier pages' items", async () =>
   assert.ok(codes.includes("tools.error"), toText(r));
   assert.ok(codes.includes("tool.name_invalid"), toText(r));
   assert.ok(!codes.includes("tools.expected_missing"), toText(r));
+});
+
+test("prompt validator reports non-array arguments instead of throwing", () => {
+  const codes = validatePrompts([
+    { name: "object_args", arguments: { topic: "x" } },
+    { name: "string_args", arguments: "ab" },
+    { name: "ok_args", arguments: [{ name: "topic", required: true }] },
+    { name: "nameless_arg", arguments: [{ required: true }] },
+  ]).map((x) => x.code);
+  assert.deepEqual(codes, ["prompt.arguments_not_array", "prompt.arguments_not_array",
+    "prompt.argument_name_missing"]);
 });

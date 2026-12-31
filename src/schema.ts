@@ -74,8 +74,13 @@ export function validatePrompts(prompts: any): Violation[] {
     const path = `prompts[${i}]`;
     if (!p?.name) out.push({ code: "prompt.name_missing", severity: "error", check: "prompts/list", message: "prompt.name is required", path });
     else { if (seen.has(p.name)) out.push({ code: "prompt.name_duplicate", severity: "error", check: "prompts/list", message: `duplicate prompt "${p.name}"`, path }); seen.add(p.name); }
-    for (const a of p?.arguments ?? [])
-      if (!a?.name) out.push({ code: "prompt.argument_name_missing", severity: "error", check: "prompts/list", message: "prompt argument needs a name", path });
+    // arguments must be an array: an object here used to throw inside the
+    // validator (surfacing as a misleading transport.failure), and a bare
+    // string iterated character by character into bogus violations.
+    if (p?.arguments !== undefined && !Array.isArray(p.arguments))
+      out.push({ code: "prompt.arguments_not_array", severity: "error", check: "prompts/list", message: `prompt arguments must be an array, got ${JSON.stringify(p.arguments)}`, path });
+    else for (const a of p?.arguments ?? [])
+      if (!a?.name || typeof a.name !== "string") out.push({ code: "prompt.argument_name_missing", severity: "error", check: "prompts/list", message: "prompt argument needs a name", path });
   });
   return out;
 }
