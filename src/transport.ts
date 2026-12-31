@@ -60,8 +60,15 @@ export class StdioTransport implements Transport {
   }
   raw(line: string): Promise<JsonRpcResponse | null> {
     return new Promise((resolve) => {
-      const timer = setTimeout(() => resolve(null), this.timeoutMs);
-      this.rawWaiters.push((r) => { clearTimeout(timer); resolve(r); });
+      const waiter = (r: JsonRpcResponse | null) => { clearTimeout(timer); resolve(r); };
+      const timer = setTimeout(() => {
+        // Drop the waiter on timeout: a stale waiter would swallow the
+        // next unmatched message (for example the answer to a later raw
+        // probe) and make that probe time out too.
+        this.rawWaiters = this.rawWaiters.filter((w) => w !== waiter);
+        resolve(null);
+      }, this.timeoutMs);
+      this.rawWaiters.push(waiter);
       this.child.stdin!.write(line + "\n");
     });
   }

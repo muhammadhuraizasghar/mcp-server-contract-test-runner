@@ -178,3 +178,21 @@ test("stdio transport reports a missing server command instead of crashing", asy
   await assert.rejects(t.request("ping"), /could not start server command/);
   await t.close();
 });
+
+test("a timed-out raw probe does not swallow the next response", async () => {
+  const script = `
+    let malformed = 0; let buf = "";
+    process.stdin.setEncoding("utf8");
+    process.stdin.on("data", (d) => { buf += d; let i;
+      while ((i = buf.indexOf("\\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        try { JSON.parse(line); } catch {
+          const delay = malformed++ === 0 ? 300 : 0;
+          setTimeout(() => process.stdout.write(JSON.stringify(
+            { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }) + "\\n"), delay);
+        } } });`;
+  const t = new StdioTransport(process.execPath, ["-e", script], 100);
+  assert.equal(await t.raw("{ not json"), null);
+  const second = await t.raw("{ also not json");
+  assert.equal(second?.error?.code, -32700);
+  await t.close();
+});
