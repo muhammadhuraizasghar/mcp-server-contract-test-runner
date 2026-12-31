@@ -144,6 +144,12 @@ export async function runContractTests(transport: Transport, opts: RunnerOptions
     if (!Array.isArray(content) || content.length === 0)
       return [err("tools/call sample", "tools.call_content", "tools/call result.content must be a non-empty array")];
     const out: Violation[] = [];
+    // The sample call is the caller's known-good invocation: a result with
+    // isError set means the tool failed on valid input, which used to pass
+    // as long as the error carried well-formed content.
+    if (r.result?.isError)
+      out.push(err("tools/call sample", "tools.call_is_error",
+        `tools/call ${opts.callTool.name} returned isError on the sample arguments`));
     content.forEach((c: any, i: number) => {
       if (!c?.type) out.push(err("tools/call sample", "tools.call_content_type", `content[${i}] missing type`));
       if (c?.type === "text" && typeof c.text !== "string") out.push(err("tools/call sample", "tools.call_text", `content[${i}] text must be a string`));

@@ -218,3 +218,18 @@ test("markdown report escapes pipes and newlines in server text", () => {
   assert.ok(md.includes('`tool.name_invalid` tool name "a\\|b" is bad second line'), md);
   assert.equal(md.trim().split("\n").length, 7, md);
 });
+
+test("sample call returning isError fails the sample check", async () => {
+  const server = (msg: any) => {
+    const out = goodServer(msg);
+    if (msg.method === "tools/call" && msg.params?.name === "add_numbers")
+      return { jsonrpc: "2.0", id: msg.id,
+        result: { content: [{ type: "text", text: "boom" }], isError: true } };
+    return out;
+  };
+  const r = await runContractTests(new HandlerTransport(server),
+    { callTool: { name: "add_numbers", arguments: { a: 1, b: 2 } } });
+  assert.ok(r.checks.flatMap((c) => c.violations)
+    .some((x) => x.code === "tools.call_is_error"), toText(r));
+  assert.equal(r.summary.compliant, false);
+});
