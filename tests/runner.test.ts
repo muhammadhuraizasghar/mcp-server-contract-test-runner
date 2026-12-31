@@ -196,3 +196,12 @@ test("a timed-out raw probe does not swallow the next response", async () => {
   assert.equal(second?.error?.code, -32700);
   await t.close();
 });
+
+test("schema validator does not invent properties from an array", () => {
+  const codes = validateInputSchema(
+    { type: "object", properties: [{ type: "string" }], required: ["0"] }, "s").map((x) => x.code);
+  assert.deepEqual(codes, ["tool.schema_properties", "tool.schema_required_unknown"]);
+  const sub = validateInputSchema(
+    { type: "object", properties: { a: ["string"] } }, "s").map((x) => x.code);
+  assert.deepEqual(sub, ["tool.schema_property_type"]);
+});

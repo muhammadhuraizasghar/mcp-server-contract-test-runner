@@ -9,18 +9,21 @@ export function validateInputSchema(schema: any, path: string): Violation[] {
     out.push(v("tool.schema_missing", "inputSchema must be a JSON Schema object", path)); return out;
   }
   if (schema.type !== "object") out.push(v("tool.schema_type", `inputSchema.type must be "object", got ${JSON.stringify(schema.type)}`, path));
-  const props = schema.properties;
-  if (props !== undefined && (typeof props !== "object" || props === null || Array.isArray(props)))
+  const rawProps = schema.properties;
+  if (rawProps !== undefined && (typeof rawProps !== "object" || rawProps === null || Array.isArray(rawProps)))
     out.push(v("tool.schema_properties", "inputSchema.properties must be an object", path));
-  const propNames = props && typeof props === "object" ? Object.keys(props) : [];
+  // An array here used to be walked by index, inventing properties named
+  // "0", "1" and bogus description warnings on top of the real error.
+  const props = rawProps && typeof rawProps === "object" && !Array.isArray(rawProps) ? rawProps : {};
+  const propNames = Object.keys(props);
   if (schema.required !== undefined) {
     if (!Array.isArray(schema.required) || schema.required.some((r: any) => typeof r !== "string"))
       out.push(v("tool.schema_required_type", "inputSchema.required must be an array of strings", path));
     else for (const r of schema.required)
       if (!propNames.includes(r)) out.push(v("tool.schema_required_unknown", `required property "${r}" is not declared in properties`, path));
   }
-  for (const [name, sub] of Object.entries<any>(props ?? {})) {
-    if (!sub || typeof sub !== "object") { out.push(v("tool.schema_property_type", `property "${name}" schema must be an object`, `${path}.${name}`)); continue; }
+  for (const [name, sub] of Object.entries<any>(props)) {
+    if (!sub || typeof sub !== "object" || Array.isArray(sub)) { out.push(v("tool.schema_property_type", `property "${name}" schema must be an object`, `${path}.${name}`)); continue; }
     if (sub.type !== undefined && !["string","number","integer","boolean","object","array","null"].includes(sub.type) &&
         !(Array.isArray(sub.type) && sub.type.every((t: string) => ["string","number","integer","boolean","object","array","null"].includes(t))))
       out.push(v("tool.schema_property_bad_type", `property "${name}" has invalid JSON Schema type ${JSON.stringify(sub.type)}`, `${path}.${name}`));
