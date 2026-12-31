@@ -9,6 +9,7 @@ export class StdioTransport implements Transport {
   private rawWaiters: Array<(r: JsonRpcResponse | null) => void> = [];
   stderr = "";
   private timeoutMs: number;
+  private spawnError: Error | null = null;
   constructor(command: string, args: string[] = [], timeoutMs = 5000, env?: Record<string, string>) { this.timeoutMs = timeoutMs;
     this.label = [command, ...args].join(" ");
     this.child = spawn(command, args, { stdio: ["pipe", "pipe", "pipe"], env: { ...process.env, ...env } });
@@ -16,6 +17,15 @@ export class StdioTransport implements Transport {
     this.child.stderr!.setEncoding("utf8");
     this.child.stderr!.on("data", (d: string) => { this.stderr += d; });
     this.child.stdout!.on("data", (d: string) => this.onData(d));
+    // A mistyped server command emits an 'error' event; without a listener
+    // Node rethrows it and the whole runner dies with a stack trace instead
+    // of reporting a transport failure for the initialize check.
+    this.child.on("error", (e) => {
+      this.spawnError = new Error(`could not start server command "${this.label}": ${e.message}`);
+      for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(this.spawnError); }
+      this.pending.clear();
+    });
+    this.child.stdin!.on("error", () => {}); // EPIPE after exit; pending requests already rejected
     this.child.on("exit", (code) => {
       for (const p of this.pending.values()) { clearTimeout(p.timer); p.reject(new Error(`server exited (code ${code}) before responding`)); }
       this.pending.clear();
@@ -37,6 +47,7 @@ export class StdioTransport implements Transport {
     }
   }
   request(method: string, params: Record<string, unknown> = {}): Promise<JsonRpcResponse> {
+    if (this.spawnError) return Promise.reject(this.spawnError);
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => { this.pending.delete(id); reject(new Error(`timeout after ${this.timeoutMs}ms waiting for ${method}`)); }, this.timeoutMs);

@@ -171,3 +171,10 @@ test("prompt validator reports non-array arguments instead of throwing", () => {
   assert.deepEqual(codes, ["prompt.arguments_not_array", "prompt.arguments_not_array",
     "prompt.argument_name_missing"]);
 });
+
+test("stdio transport reports a missing server command instead of crashing", async () => {
+  const t = new StdioTransport("/nonexistent-mcp-server-xyz", [], 1000);
+  await assert.rejects(t.request("initialize"), /could not start server command/);
+  await assert.rejects(t.request("ping"), /could not start server command/);
+  await t.close();
+});
