@@ -1,6 +1,18 @@
 # Changelog
 
 ## Unreleased - 2026-12-30
+- `prompts/list` validation no longer throws on non-array `arguments`:
+  an object value surfaced as a misleading `transport.failure`, and a
+  bare string iterated character by character. It now reports
+  `prompt.arguments_not_array`.
+- `HttpTransport` captures the `Mcp-Session-Id` assigned at `initialize`
+  and echoes it on later requests, so session-requiring streamable-HTTP
+  servers pass instead of rejecting every check after initialize.
+- SSE replies are matched to the request id: notifications arriving
+  before the response frame are skipped instead of being mistaken for
+  the response.
+- Runnable `examples/library-usage.mjs`, exit-code table in the README,
+  and three new tests (19 total, all passing).
 - An error returned for a later list page no longer discards the pages
   already read. Tools, resources and prompts collected before the error are
   still validated, and expected tools found on earlier pages are not
