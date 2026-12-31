@@ -1,15 +1,19 @@
 import type { ComplianceReport } from "./types.ts";
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+// Server-controlled text (tool names, error messages) can contain pipes and
+// newlines; unescaped they break the Markdown table into extra columns and
+// rows, so the report a human reads no longer matches the checks that ran.
+const mdCell = (s: string) => s.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 
 export function toMarkdown(r: ComplianceReport): string {
   const lines = [
-    `# MCP contract report: ${r.server}`, "",
+    `# MCP contract report: ${mdCell(r.server)}`, "",
     `Compliant: **${r.summary.compliant ? "yes" : "no"}** · ${r.summary.passed}/${r.summary.checks} checks passed · ` +
     `${r.summary.errors} errors · ${r.summary.warnings} warnings · ${r.durationMs} ms`, "",
     "| Check | Status | Violations |", "| --- | --- | --- |",
   ];
   for (const c of r.checks)
-    lines.push(`| ${c.name} | ${c.status} | ${c.violations.map((x) => `\`${x.code}\` ${x.message}`).join("<br>") || "—"} |`);
+    lines.push(`| ${mdCell(c.name)} | ${c.status} | ${c.violations.map((x) => `\`${x.code}\` ${mdCell(x.message)}`).join("<br>") || "—"} |`);
   return lines.join("\n") + "\n";
 }
 

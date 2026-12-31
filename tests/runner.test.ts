@@ -205,3 +205,16 @@ test("schema validator does not invent properties from an array", () => {
     { type: "object", properties: { a: ["string"] } }, "s").map((x) => x.code);
   assert.deepEqual(sub, ["tool.schema_property_type"]);
 });
+
+test("markdown report escapes pipes and newlines in server text", () => {
+  const md = toMarkdown({
+    server: "srv|evil\nname", startedAt: "2026-12-31T00:00:00Z", durationMs: 1,
+    summary: { checks: 1, passed: 0, failed: 1, skipped: 0, errors: 1, warnings: 0, compliant: false },
+    checks: [{ name: "tools/list", status: "fail", durationMs: 1,
+      violations: [{ code: "tool.name_invalid", severity: "error", check: "tools/list",
+        message: 'tool name "a|b" is bad\nsecond line' }] }],
+  });
+  assert.ok(md.includes("# MCP contract report: srv\\|evil name"), md);
+  assert.ok(md.includes('`tool.name_invalid` tool name "a\\|b" is bad second line'), md);
+  assert.equal(md.trim().split("\n").length, 7, md);
+});
