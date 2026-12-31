@@ -54,3 +54,27 @@ test("http transport echoes the Mcp-Session-Id assigned at initialize", async ()
     assert.equal(report.summary.compliant, true, JSON.stringify(report.checks, null, 2));
   } finally { server.close(); }
 });
+
+test("http transport skips SSE notifications before the response frame", async () => {
+  const server = createServer((req, res) => {
+    let body = "";
+    req.on("data", (d) => { body += d; });
+    req.on("end", () => {
+      let msg: any;
+      try { msg = JSON.parse(body); } catch { msg = { __raw: body }; }
+      const out = goodServer(msg);
+      if (!out) { res.writeHead(202); res.end(""); return; }
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.end("event: message\ndata: " + JSON.stringify(
+        { jsonrpc: "2.0", method: "notifications/progress", params: { progress: 1 } }) +
+        "\n\nevent: message\ndata: " + JSON.stringify(out) + "\n\n");
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const port = (server.address() as any).port;
+  try {
+    const report = await runContractTests(new HttpTransport(`http://127.0.0.1:${port}/mcp`, 5000),
+      { callTool: { name: "add_numbers", arguments: { a: 1, b: 2 } } });
+    assert.equal(report.summary.compliant, true, JSON.stringify(report.checks, null, 2));
+  } finally { server.close(); }
+});
