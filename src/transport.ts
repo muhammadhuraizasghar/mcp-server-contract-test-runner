@@ -60,13 +60,20 @@ export class StdioTransport implements Transport {
 /** Streamable-HTTP style transport: one JSON-RPC POST per message. */
 export class HttpTransport implements Transport {
   readonly label: string; private nextId = 1; private url: string; private timeoutMs: number; private headers: Record<string, string>;
+  private sessionId: string | null = null;
   constructor(url: string, timeoutMs = 5000, headers: Record<string, string> = {}) { this.url = url; this.timeoutMs = timeoutMs; this.headers = headers; this.label = url; }
   private async post(body: string): Promise<JsonRpcResponse | null> {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
     try {
+      // Streamable-HTTP servers assign a session at initialize via the
+      // Mcp-Session-Id response header and reject later requests without
+      // it. Capture it once and echo it on every following message.
       const res = await fetch(this.url, { method: "POST", signal: ctrl.signal,
-        headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...this.headers }, body });
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream",
+          ...(this.sessionId ? { "mcp-session-id": this.sessionId } : {}), ...this.headers }, body });
+      const assigned = res.headers.get("mcp-session-id");
+      if (assigned) this.sessionId = assigned;
       const text = await res.text();
       if (!text.trim()) return null;
       // Accept plain JSON or an SSE frame carrying one JSON-RPC message.
