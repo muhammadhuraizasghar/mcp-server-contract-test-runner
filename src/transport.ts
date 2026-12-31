@@ -62,7 +62,7 @@ export class HttpTransport implements Transport {
   readonly label: string; private nextId = 1; private url: string; private timeoutMs: number; private headers: Record<string, string>;
   private sessionId: string | null = null;
   constructor(url: string, timeoutMs = 5000, headers: Record<string, string> = {}) { this.url = url; this.timeoutMs = timeoutMs; this.headers = headers; this.label = url; }
-  private async post(body: string): Promise<JsonRpcResponse | null> {
+  private async post(body: string, expectId?: number): Promise<JsonRpcResponse | null> {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), this.timeoutMs);
     try {
@@ -76,13 +76,25 @@ export class HttpTransport implements Transport {
       if (assigned) this.sessionId = assigned;
       const text = await res.text();
       if (!text.trim()) return null;
-      // Accept plain JSON or an SSE frame carrying one JSON-RPC message.
-      const dataLine = text.split("\n").find((l) => l.startsWith("data:"));
-      try { return JSON.parse(dataLine ? dataLine.slice(5).trim() : text); } catch { return null; }
+      // Accept plain JSON or SSE frames. A stream may carry notifications
+      // (no id) before the actual response, so taking the first data line
+      // would hand the runner a notification and fail every check against
+      // an otherwise compliant server. Pick the frame answering this
+      // request; for raw probes, the frame carrying an error.
+      const frames = text.split("\n").filter((l) => l.startsWith("data:"))
+        .map((l) => { try { return JSON.parse(l.slice(5).trim()); } catch { return null; } })
+        .filter(Boolean);
+      if (frames.length === 0) {
+        try { return JSON.parse(text); } catch { return null; }
+      }
+      return frames.find((f: any) => expectId !== undefined && f.id === expectId)
+        ?? frames.find((f: any) => f.error)
+        ?? frames[frames.length - 1];
     } finally { clearTimeout(timer); }
   }
   async request(method: string, params: Record<string, unknown> = {}): Promise<JsonRpcResponse> {
-    const r = await this.post(JSON.stringify({ jsonrpc: "2.0", id: this.nextId++, method, params }));
+    const id = this.nextId++;
+    const r = await this.post(JSON.stringify({ jsonrpc: "2.0", id, method, params }), id);
     if (!r) throw new Error(`no JSON-RPC response from ${this.url} for ${method}`);
     return r;
   }
