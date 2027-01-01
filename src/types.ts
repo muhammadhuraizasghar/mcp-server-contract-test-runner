@@ -6,11 +6,13 @@ export interface ComplianceReport {
   summary: { checks: number; passed: number; failed: number; skipped: number; errors: number; warnings: number; compliant: boolean };
   checks: CheckResult[];
 }
-export interface JsonRpcResponse { jsonrpc?: string; id?: number | string | null; result?: any; error?: { code: number; message: string; data?: any }; }
+export interface JsonRpcResponse { jsonrpc?: string; id?: number | string | null; method?: string; result?: any; error?: { code: number; message: string; data?: any }; }
 export interface Transport {
   request(method: string, params?: Record<string, unknown>): Promise<JsonRpcResponse>;
   notify(method: string, params?: Record<string, unknown>): Promise<void>;
   raw(line: string): Promise<JsonRpcResponse | null>;
+  /** Notification methods received since the last drain, if the transport surfaces them. */
+  drainNotifications?(): string[];
   close(): Promise<void>;
   readonly label: string;
 }

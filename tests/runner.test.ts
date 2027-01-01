@@ -233,3 +233,63 @@ test("sample call returning isError fails the sample check", async () => {
     .some((x) => x.code === "tools.call_is_error"), toText(r));
   assert.equal(r.summary.compliant, false);
 });
+
+const listChangedServer = (notifyOnPasses: number[], counter = { listCalls: 0 }) => {
+  let pass = 0;
+  return (msg: any) => {
+    if (msg.__raw !== undefined) return { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } };
+    if (msg.id === undefined) return undefined;
+    const ok = (result: any) => ({ jsonrpc: "2.0", id: msg.id, result });
+    switch (msg.method) {
+      case "initialize": return ok({ protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: true } },
+        serverInfo: { name: "changing", version: "1" } });
+      case "ping": return ok({});
+      case "tools/list": {
+        counter.listCalls++;
+        if (msg.params?.cursor === undefined) {
+          const first = pass === 0 ? "old_tool" : "fresh_tool";
+          const response = ok({ tools: [tool(first)], nextCursor: "1" });
+          return notifyOnPasses.includes(pass)
+            ? [{ jsonrpc: "2.0", method: "notifications/tools/list_changed" }, response]
+            : response;
+        }
+        pass++;
+        return ok({ tools: [tool(pass === 1 ? "stale_tool" : "second_tool")] });
+      }
+      case "tools/call": return { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: "unknown" } };
+      default: return { jsonrpc: "2.0", id: msg.id, error: { code: -32601, message: "no" } };
+    }
+  };
+};
+
+test("pagination: list_changed mid-pagination restarts and judges the fresh snapshot", async () => {
+  const counter = { listCalls: 0 };
+  const r = await runContractTests(new HandlerTransport(listChangedServer([0], counter)),
+    { expectTools: ["fresh_tool", "second_tool"] });
+  assert.equal(counter.listCalls, 4, toText(r));
+  assert.equal(r.summary.compliant, true, toText(r));
+  assert.ok(!r.checks.flatMap((c) => c.violations).some((x) => x.code === "pagination.list_changed"), toText(r));
+});
+
+test("pagination: list_changed on the re-read too is a warning, not a violation", async () => {
+  const r = await runContractTests(new HandlerTransport(listChangedServer([0, 1])),
+    { expectTools: ["fresh_tool", "second_tool"] });
+  const hit = r.checks.flatMap((c) => c.violations).find((x) => x.code === "pagination.list_changed");
+  assert.equal(hit?.severity, "warning", toText(r));
+  assert.equal(r.summary.errors, 0, toText(r));
+  assert.equal(r.summary.compliant, true, toText(r));
+});
+
+test("pagination: a list_changed for another list does not restart tools/list", async () => {
+  const counter = { listCalls: 0 };
+  const base = listChangedServer([], counter);
+  const server = (msg: any) => {
+    const r = base(msg);
+    return msg.method === "tools/list" && msg.params?.cursor === undefined
+      ? [{ jsonrpc: "2.0", method: "notifications/resources/list_changed" }, r]
+      : r;
+  };
+  const r = await runContractTests(new HandlerTransport(server), { expectTools: ["old_tool", "stale_tool"] });
+  assert.equal(counter.listCalls, 2, toText(r));
+  assert.equal(r.summary.compliant, true, toText(r));
+});

@@ -7,6 +7,7 @@ export class StdioTransport implements Transport {
   private child: ChildProcess; private buf = ""; private nextId = 1;
   private pending = new Map<number, { resolve: (r: JsonRpcResponse) => void; reject: (e: Error) => void; timer: any }>();
   private rawWaiters: Array<(r: JsonRpcResponse | null) => void> = [];
+  private notifications: string[] = [];
   stderr = "";
   private timeoutMs: number;
   private spawnError: Error | null = null;
@@ -41,6 +42,7 @@ export class StdioTransport implements Transport {
       try { msg = JSON.parse(line); } catch {
         const w = this.rawWaiters.shift(); if (w) w(null); continue;
       }
+      if (msg.method && msg.id === undefined) { this.notifications.push(msg.method); continue; }
       if (typeof msg.id === "number" && this.pending.has(msg.id)) {
         const p = this.pending.get(msg.id)!; this.pending.delete(msg.id); clearTimeout(p.timer); p.resolve(msg);
       } else { const w = this.rawWaiters.shift(); if (w) w(msg); }
@@ -72,6 +74,7 @@ export class StdioTransport implements Transport {
       this.child.stdin!.write(line + "\n");
     });
   }
+  drainNotifications(): string[] { const out = this.notifications; this.notifications = []; return out; }
   async close(): Promise<void> { try { this.child.stdin!.end(); this.child.kill(); } catch {} }
 }
 
@@ -79,6 +82,7 @@ export class StdioTransport implements Transport {
 export class HttpTransport implements Transport {
   readonly label: string; private nextId = 1; private url: string; private timeoutMs: number; private headers: Record<string, string>;
   private sessionId: string | null = null;
+  private notifications: string[] = [];
   constructor(url: string, timeoutMs = 5000, headers: Record<string, string> = {}) { this.url = url; this.timeoutMs = timeoutMs; this.headers = headers; this.label = url; }
   private async post(body: string, expectId?: number): Promise<JsonRpcResponse | null> {
     const ctrl = new AbortController();
@@ -103,8 +107,13 @@ export class HttpTransport implements Transport {
         .map((l) => { try { return JSON.parse(l.slice(5).trim()); } catch { return null; } })
         .filter(Boolean);
       if (frames.length === 0) {
-        try { return JSON.parse(text); } catch { return null; }
+        try {
+          const parsed = JSON.parse(text);
+          if (parsed?.method && parsed.id === undefined) { this.notifications.push(parsed.method); return null; }
+          return parsed;
+        } catch { return null; }
       }
+      for (const f of frames) if (f.method && f.id === undefined) this.notifications.push(f.method);
       return frames.find((f: any) => expectId !== undefined && f.id === expectId)
         ?? frames.find((f: any) => f.error)
         ?? frames[frames.length - 1];
@@ -120,24 +129,35 @@ export class HttpTransport implements Transport {
     await this.post(JSON.stringify({ jsonrpc: "2.0", method, params }));
   }
   raw(line: string): Promise<JsonRpcResponse | null> { return this.post(line); }
+  drainNotifications(): string[] { const out = this.notifications; this.notifications = []; return out; }
   async close(): Promise<void> {}
 }
 
 /** In-process transport for fixture servers and unit tests. */
 export class HandlerTransport implements Transport {
   readonly label: string; private nextId = 1; private handler: (msg: any) => any;
+  private notifications: string[] = [];
   constructor(handler: (msg: any) => any, label = "in-process fixture") { this.handler = handler; this.label = label; }
+  // A handler may return an array of messages to model a server that sends
+  // notifications alongside its response, the way a real server can send
+  // notifications/tools/list_changed between two list pages.
+  private unwrap(r: any): JsonRpcResponse | null {
+    if (!Array.isArray(r)) return r ?? null;
+    for (const m of r) if (m?.method && m.id === undefined) this.notifications.push(m.method);
+    return r.find((m: any) => !(m?.method && m.id === undefined)) ?? null;
+  }
   async request(method: string, params: Record<string, unknown> = {}): Promise<JsonRpcResponse> {
-    const r = await this.handler({ jsonrpc: "2.0", id: this.nextId++, method, params });
+    const r = this.unwrap(await this.handler({ jsonrpc: "2.0", id: this.nextId++, method, params }));
     if (!r) throw new Error(`fixture returned no response for ${method}`);
     return r;
   }
+  drainNotifications(): string[] { const out = this.notifications; this.notifications = []; return out; }
   async notify(method: string, params: Record<string, unknown> = {}): Promise<void> {
     await this.handler({ jsonrpc: "2.0", method, params });
   }
   async raw(line: string): Promise<JsonRpcResponse | null> {
-    try { return (await this.handler(JSON.parse(line))) ?? null; }
-    catch { return (await this.handler({ __raw: line })) ?? null; }
+    try { return this.unwrap(await this.handler(JSON.parse(line))); }
+    catch { return this.unwrap(await this.handler({ __raw: line })); }
   }
   async close(): Promise<void> {}
 }

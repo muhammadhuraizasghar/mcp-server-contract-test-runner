@@ -24,47 +24,77 @@ const MAX_LIST_PAGES = 100;
  * agent host must. A server that paginates its tools used to look compliant
  * while page two was never inspected, and an expected tool living on a later
  * page was reported missing. Cursor loops are a real failure mode too, so a
- * repeated cursor (or an endless chain) is a violation, not a hang.
+ * repeated cursor (or an endless chain) is a violation, not a hang. A
+ * list_changed notification mid-pagination restarts the read once instead
+ * of judging a snapshot that mixes two versions of the list.
  */
 async function listAll(
   transport: Transport, check: string, method: string, key: string,
 ): Promise<{ items: any; violations: Violation[]; error?: { code: number; message: string } }> {
-  const items: any[] = [];
-  const violations: Violation[] = [];
-  const seenCursors = new Set<string>();
-  let cursor: string | undefined;
-  for (let page = 0; page < MAX_LIST_PAGES; page++) {
-    const r = await transport.request(method, cursor === undefined ? undefined : { cursor });
-    if (r.error) return { items, violations, error: r.error };
-    const pageItems = r.result?.[key];
-    if (!Array.isArray(pageItems)) {
-      // Keep items from earlier pages: they still get validated (and count
-      // toward expected-tool checks) instead of being discarded.
-      violations.push(err(check, `${key}.not_array`,
-        `${method} result.${key} must be an array, got ${JSON.stringify(pageItems)}`));
-      return { items, violations };
+  const changedNotification = `notifications/${key}/list_changed`;
+  const collect = async () => {
+    const items: any[] = [];
+    const violations: Violation[] = [];
+    const seenCursors = new Set<string>();
+    let cursor: string | undefined;
+    let changed = false;
+    const drain = () => {
+      if (transport.drainNotifications?.().includes(changedNotification)) changed = true;
+    };
+    for (let page = 0; page < MAX_LIST_PAGES; page++) {
+      const r = await transport.request(method, cursor === undefined ? undefined : { cursor });
+      drain();
+      if (r.error) return { items, violations, error: r.error, changed };
+      const pageItems = r.result?.[key];
+      if (!Array.isArray(pageItems)) {
+        // Keep items from earlier pages: they still get validated (and count
+        // toward expected-tool checks) instead of being discarded.
+        violations.push(err(check, `${key}.not_array`,
+          `${method} result.${key} must be an array, got ${JSON.stringify(pageItems)}`));
+        return { items, violations, changed };
+      }
+      items.push(...pageItems);
+      const next = r.result?.nextCursor;
+      // Only an absent/null cursor ends pagination. "" is a valid opaque
+      // cursor and must be followed (loop detection below still applies).
+      if (next === undefined || next === null) return { items, violations, changed };
+      if (typeof next !== "string") {
+        violations.push(err(check, "pagination.cursor_type",
+          `${method} nextCursor must be a string, got ${JSON.stringify(next)}`));
+        return { items, violations, changed };
+      }
+      if (seenCursors.has(next)) {
+        violations.push(err(check, "pagination.cursor_loop",
+          `${method} returned cursor ${JSON.stringify(next)} twice; pagination would loop forever`));
+        return { items, violations, changed };
+      }
+      seenCursors.add(next);
+      cursor = next;
     }
-    items.push(...pageItems);
-    const next = r.result?.nextCursor;
-    // Only an absent/null cursor ends pagination. "" is a valid opaque
-    // cursor and must be followed (loop detection below still applies).
-    if (next === undefined || next === null) return { items, violations };
-    if (typeof next !== "string") {
-      violations.push(err(check, "pagination.cursor_type",
-        `${method} nextCursor must be a string, got ${JSON.stringify(next)}`));
-      return { items, violations };
-    }
-    if (seenCursors.has(next)) {
-      violations.push(err(check, "pagination.cursor_loop",
-        `${method} returned cursor ${JSON.stringify(next)} twice; pagination would loop forever`));
-      return { items, violations };
-    }
-    seenCursors.add(next);
-    cursor = next;
+    violations.push(err(check, "pagination.too_many_pages",
+      `${method} still returned a nextCursor after ${MAX_LIST_PAGES} pages; refusing to follow further`));
+    return { items, violations, changed };
+  };
+
+  // Notifications from before this list started say nothing about the
+  // snapshot we are about to read, so clear them first.
+  transport.drainNotifications?.();
+  const first = await collect();
+  if (!first.changed) return first;
+  // The list changed while we were paging through it, so the pages we hold
+  // may mix two versions of the list: a duplicate or a missing item across
+  // that boundary is not proof the server is broken. Discard the mixed
+  // snapshot and read it once more, the way a host reacting to
+  // list_changed would. If it changes again during the second read, judge
+  // what we have but mark the snapshot inconclusive with a warning rather
+  // than failing the server for changing its own list.
+  const second = await collect();
+  if (second.changed) {
+    second.violations.push(warn(check, "pagination.list_changed",
+      `${method} sent ${changedNotification} again while pagination was being re-read; ` +
+      `the collected ${key} may mix two versions of the list, so this snapshot is inconclusive`));
   }
-  violations.push(err(check, "pagination.too_many_pages",
-    `${method} still returned a nextCursor after ${MAX_LIST_PAGES} pages; refusing to follow further`));
-  return { items, violations };
+  return second;
 }
 
 export async function runContractTests(transport: Transport, opts: RunnerOptions = {}): Promise<ComplianceReport> {
