@@ -303,3 +303,17 @@ test("unknown tool call answered with neither result nor error fails", async () 
     .some((x) => x.code === "tools.call_unknown_no_response"), toText(r));
   assert.equal(r.summary.compliant, false);
 });
+
+test("initialize: array capabilities and non-object capability values fail", async () => {
+  const withCaps = (capabilities: any) => (msg: any) => {
+    const r = paginated([{ tools: [tool("only_tool")] }])(msg);
+    if (msg.method === "initialize") r.result.capabilities = capabilities;
+    return r;
+  };
+  const asArray = await runContractTests(new HandlerTransport(withCaps(["tools"])));
+  assert.ok(asArray.checks.flatMap((c) => c.violations)
+    .some((x) => x.code === "initialize.capabilities"), toText(asArray));
+  const asBool = await runContractTests(new HandlerTransport(withCaps({ tools: true })));
+  assert.ok(asBool.checks.flatMap((c) => c.violations)
+    .some((x) => x.code === "initialize.capability_value"), toText(asBool));
+});

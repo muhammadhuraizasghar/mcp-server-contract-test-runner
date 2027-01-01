@@ -114,9 +114,20 @@ export async function runContractTests(transport: Transport, opts: RunnerOptions
       out.push(err("initialize", "initialize.protocol", `unsupported protocolVersion ${JSON.stringify(res.protocolVersion)}; supported: ${SUPPORTED_PROTOCOLS.join(", ")}`));
     if (!res.serverInfo?.name || !res.serverInfo?.version)
       out.push(err("initialize", "initialize.server_info", "result.serverInfo.name and .version are required"));
-    if (!res.capabilities || typeof res.capabilities !== "object")
+    // An array satisfies typeof "object" but is not a capabilities map:
+    // it used to be stored as-is, so every capability lookup missed and
+    // tools/list reported a missing capability instead of the real shape
+    // error. Declared capability values must be objects too; tools: true
+    // is not a capability declaration a host can read options from.
+    if (!res.capabilities || typeof res.capabilities !== "object" || Array.isArray(res.capabilities))
       out.push(err("initialize", "initialize.capabilities", "result.capabilities object is required"));
-    else capabilities = res.capabilities;
+    else {
+      capabilities = res.capabilities;
+      for (const [name, value] of Object.entries(capabilities))
+        if (!value || typeof value !== "object" || Array.isArray(value))
+          out.push(err("initialize", "initialize.capability_value",
+            `capabilities.${name} must be an object, got ${JSON.stringify(value)}`));
+    }
     await transport.notify("notifications/initialized");
     return out;
   }));
