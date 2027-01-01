@@ -19,13 +19,23 @@ export function validateInputSchema(schema: any, path: string): Violation[] {
   if (schema.required !== undefined) {
     if (!Array.isArray(schema.required) || schema.required.some((r: any) => typeof r !== "string"))
       out.push(v("tool.schema_required_type", "inputSchema.required must be an array of strings", path));
-    else for (const r of schema.required)
-      if (!propNames.includes(r)) out.push(v("tool.schema_required_unknown", `required property "${r}" is not declared in properties`, path));
+    else {
+      const seenRequired = new Set<string>();
+      for (const r of schema.required) {
+        // JSON Schema requires required entries to be unique; a repeated
+        // name is a malformed schema some validators reject outright.
+        if (seenRequired.has(r)) out.push(v("tool.schema_required_duplicate", `required property "${r}" is listed more than once`, path));
+        seenRequired.add(r);
+        if (!propNames.includes(r)) out.push(v("tool.schema_required_unknown", `required property "${r}" is not declared in properties`, path));
+      }
+    }
   }
   for (const [name, sub] of Object.entries<any>(props)) {
     if (!sub || typeof sub !== "object" || Array.isArray(sub)) { out.push(v("tool.schema_property_type", `property "${name}" schema must be an object`, `${path}.${name}`)); continue; }
     if (sub.type !== undefined && !["string","number","integer","boolean","object","array","null"].includes(sub.type) &&
-        !(Array.isArray(sub.type) && sub.type.every((t: string) => ["string","number","integer","boolean","object","array","null"].includes(t))))
+        // An empty type array passes every() vacuously, but JSON Schema
+        // requires at least one type name in the array form.
+        !(Array.isArray(sub.type) && sub.type.length > 0 && sub.type.every((t: string) => ["string","number","integer","boolean","object","array","null"].includes(t))))
       out.push(v("tool.schema_property_bad_type", `property "${name}" has invalid JSON Schema type ${JSON.stringify(sub.type)}`, `${path}.${name}`));
     if (!sub.description) out.push(v("tool.property_no_description", `property "${name}" has no description; agents guess its meaning`, `${path}.${name}`, "warning"));
   }

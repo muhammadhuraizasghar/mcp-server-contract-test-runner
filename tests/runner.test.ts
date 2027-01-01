@@ -317,3 +317,11 @@ test("initialize: array capabilities and non-object capability values fail", asy
   assert.ok(asBool.checks.flatMap((c) => c.violations)
     .some((x) => x.code === "initialize.capability_value"), toText(asBool));
 });
+
+test("schema validator flags duplicate required and empty type array", () => {
+  const codes = validateInputSchema(
+    { type: "object", required: ["a", "a"],
+      properties: { a: { type: [], description: "the a value" } } }, "s").map((x) => x.code);
+  assert.ok(codes.includes("tool.schema_required_duplicate"), codes.join(","));
+  assert.ok(codes.includes("tool.schema_property_bad_type"), codes.join(","));
+});
