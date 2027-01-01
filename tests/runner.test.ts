@@ -293,3 +293,13 @@ test("pagination: a list_changed for another list does not restart tools/list", 
   assert.equal(counter.listCalls, 2, toText(r));
   assert.equal(r.summary.compliant, true, toText(r));
 });
+
+test("unknown tool call answered with neither result nor error fails", async () => {
+  const base = paginated([{ tools: [tool("only_tool")] }]);
+  const server = (msg: any) => msg.method === "tools/call"
+    ? { jsonrpc: "2.0", id: msg.id } : base(msg);
+  const r = await runContractTests(new HandlerTransport(server));
+  assert.ok(r.checks.flatMap((c) => c.violations)
+    .some((x) => x.code === "tools.call_unknown_no_response"), toText(r));
+  assert.equal(r.summary.compliant, false);
+});

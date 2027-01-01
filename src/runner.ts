@@ -159,6 +159,12 @@ export async function runContractTests(transport: Transport, opts: RunnerOptions
   checks.push(await runCheck("tools/call unknown tool", async () => {
     if (!capabilities.tools) return "skip";
     const r = await transport.request("tools/call", { name: "__contract_test_no_such_tool__", arguments: {} });
+    // A response carrying neither result nor error is not a rejection:
+    // it used to pass this check simply because there was no successful
+    // result to flag, so a server answering empty looked compliant.
+    if (r.result === undefined && !r.error)
+      return [err("tools/call unknown tool", "tools.call_unknown_no_response",
+        "calling an unknown tool returned neither a result nor an error")];
     if (r.result && !r.result.isError)
       return [err("tools/call unknown tool", "tools.call_unknown_accepted", "calling an unknown tool must return an error, not a successful result")];
     if (r.error && r.error.code !== -32602 && r.error.code !== -32601)
