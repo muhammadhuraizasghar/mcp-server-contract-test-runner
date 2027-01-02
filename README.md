@@ -65,12 +65,12 @@ TypeScript sources run directly through Node's type stripping.
 
 | Check | What it verifies |
 | --- | --- |
-| `initialize` | JSON-RPC 2.0 envelope, supported `protocolVersion` (2024-11-05 to 2025-11-25), `serverInfo.name`/`version`, `capabilities` object |
+| `initialize` | JSON-RPC 2.0 envelope, supported `protocolVersion` (2024-11-05 to 2025-11-25), `serverInfo.name`/`version`, `capabilities` object with object values |
 | `ping` | Server answers `ping` without an error |
-| `tools/list` | Every page followed via `nextCursor` (repeated or non-string cursors flagged, 100-page cap), tool names valid and unique across pages, descriptions usable, `inputSchema` is an object schema, `required` entries declared in `properties`, property types valid JSON Schema, expected tools present on any page |
+| `tools/list` | Every page followed via `nextCursor` (repeated or non-string cursors flagged, 100-page cap; a `notifications/tools/list_changed` mid-pagination restarts the read once, and a second change marks the snapshot inconclusive with a `pagination.list_changed` warning instead of failing the server), tool names valid and unique across pages, descriptions usable, `inputSchema` is an object schema, `required` entries declared in `properties`, property types valid JSON Schema, expected tools present on any page |
 | `resources/list` | All pages followed, resource URIs valid and unique across pages, names present (skipped without the capability) |
 | `prompts/list` | All pages followed, prompt names unique across pages, arguments named (skipped without the capability) |
-| `tools/call unknown tool` | Calling a nonexistent tool returns an error, ideally `-32602` |
+| `tools/call unknown tool` | Calling a nonexistent tool returns an error, ideally `-32602`; an empty response with neither result nor error fails |
 | `tools/call sample` | Optional real call: non-empty `content` array, typed content items |
 | `unknown method` | Unknown methods return `-32601`, not a successful result |
 | `malformed JSON` | Unparseable input returns `-32700` parse error |
@@ -125,12 +125,13 @@ parsing the report.
 - Honest limits: this validates the contract surface, not tool semantics. It
   cannot tell whether `search` returns good results, only that an agent can
   discover, call, and error-handle it correctly. Auth flows, sampling,
-  elicitation, and server-initiated notifications are out of scope for v0.1.
+  elicitation are out of scope for v0.1; server notifications are read only
+  to detect a list changing mid-pagination.
 
 ## Development
 
 ```bash
-npm test        # 19 tests: fixtures, schema validators, stdio + HTTP transports, reports
+npm test        # 31 tests: fixtures, schema validators, stdio + HTTP transports, reports
 npm run demo    # good vs broken fixture, seeded-violation detection count
 ```
 
