@@ -20,8 +20,14 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const mode = argv[0]; if (!mode) usage();
   const opt = (name: string) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
+  // A mistyped --format used to fall through to the text renderer and a
+  // non-numeric --timeout became NaN, which setTimeout treats as 0, so
+  // every request timed out instantly and a healthy server looked broken.
+  // Reject both as usage errors instead of running a misleading test.
   const format = opt("--format") ?? "text";
+  if (!["text", "json", "markdown", "junit"].includes(format)) usage();
   const timeoutMs = Number(opt("--timeout") ?? 5000);
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) usage();
   const render = (r: ComplianceReport) =>
     format === "json" ? JSON.stringify(r, null, 2) + "\n" :
     format === "markdown" ? toMarkdown(r) : format === "junit" ? toJUnit(r) : toText(r);

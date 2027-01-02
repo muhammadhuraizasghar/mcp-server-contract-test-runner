@@ -5,6 +5,7 @@ import { toJUnit, toMarkdown, toText } from "../src/report.ts";
 import { runContractTests } from "../src/runner.ts";
 import { validateInputSchema, validatePrompts, validateTools } from "../src/schema.ts";
 import { HandlerTransport, StdioTransport } from "../src/transport.ts";
+import { execFile } from "node:child_process";
 
 test("compliant fixture passes every check", async () => {
   const r = await runContractTests(new HandlerTransport(goodServer),
@@ -186,11 +187,11 @@ test("a timed-out raw probe does not swallow the next response", async () => {
     process.stdin.on("data", (d) => { buf += d; let i;
       while ((i = buf.indexOf("\\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1);
         try { JSON.parse(line); } catch {
-          const delay = malformed++ === 0 ? 300 : 0;
+          const delay = malformed++ === 0 ? 900 : 0;
           setTimeout(() => process.stdout.write(JSON.stringify(
             { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }) + "\\n"), delay);
         } } });`;
-  const t = new StdioTransport(process.execPath, ["-e", script], 100);
+  const t = new StdioTransport(process.execPath, ["-e", script], 400);
   assert.equal(await t.raw("{ not json"), null);
   const second = await t.raw("{ also not json");
   assert.equal(second?.error?.code, -32700);
@@ -324,4 +325,12 @@ test("schema validator flags duplicate required and empty type array", () => {
       properties: { a: { type: [], description: "the a value" } } }, "s").map((x) => x.code);
   assert.ok(codes.includes("tool.schema_required_duplicate"), codes.join(","));
   assert.ok(codes.includes("tool.schema_property_bad_type"), codes.join(","));
+});
+
+test("cli rejects an unknown --format and a non-numeric --timeout as usage errors", async () => {
+  const run = (args: string[]) => new Promise<number>((resolve) =>
+    execFile(process.execPath, ["src/cli.ts", ...args], (e: any) => resolve(e?.code ?? 0)));
+  assert.equal(await run(["demo", "--format", "bogus"]), 64);
+  assert.equal(await run(["demo", "--timeout", "abc"]), 64);
+  assert.equal(await run(["demo", "--timeout", "-5"]), 64);
 });
